@@ -75,7 +75,8 @@ pub trait TriangleIterator: Iterator<Item = Result<Triangle>> {
                 // f32 has no Eq and no Hash, but comparing the bits will do.
                 // This has the effect that if any coordinate is NaN (which does not make sense
                 // anyway), its NaN payload bits will be used as the identity of the vertex.
-                let bitpattern = vertex.0.map(f32::to_bits);
+                // Adding zero turns -0.0 into 0.0, which is the same coordinate.
+                let bitpattern = vertex.0.map(|c| (c + 0.0).to_bits());
                 let index = *vertex_to_index
                     .entry(bitpattern)
                     .or_insert_with(|| vertices.len());
@@ -504,5 +505,25 @@ endsolid foobar"
             .unwrap();
 
         assert_eq!(stl.into_triangle_vec(), triangle_reference_vector);
+    }
+
+    #[test]
+    fn negative_zero_is_the_same_vertex() {
+        let (a, b, c) = ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let d = [0.0, 0.0, 1.0];
+        let negative = [-0.0, 0.0, -0.0];
+        let mesh: Vec<_> = [[a, c, b], [negative, b, d], [b, c, d], [c, a, d]]
+            .iter()
+            .map(|corners| Triangle {
+                normal: Normal::new([0.0; 3]),
+                vertices: corners.map(Vertex::new),
+            })
+            .collect();
+        let mut stl = Vec::new();
+        write_stl(&mut stl, mesh.iter()).unwrap();
+
+        let mesh = read_stl(&mut std::io::Cursor::new(stl)).unwrap();
+        assert_eq!(mesh.vertices.len(), 4);
+        mesh.validate().unwrap();
     }
 }
